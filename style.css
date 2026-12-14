@@ -114,6 +114,17 @@ textarea.answer::placeholder{color:#b0b0b5}
 .kcheck.hit .km{color:#1a7f37;font-weight:600}
 .kvia{font-size:11px;color:#8e8e93;margin:0 0 8px 29px}
 
+/* ---------- 准备度前置知识 ---------- */
+.primer{background:var(--blue-soft);border-radius:14px;padding:13px 14px;margin-bottom:4px}
+.ptitle{font-size:14px;font-weight:700;color:var(--blue);margin-bottom:6px}
+.pintro{font-size:12px;color:#3a3a3c;line-height:1.6;margin-bottom:10px}
+.prows{display:flex;flex-direction:column;gap:6px}
+.prow{background:#fff;border-radius:9px;padding:8px 10px;font-size:12px;line-height:1.5}
+.prow .rl{font-weight:700;color:var(--ink);display:block;margin-bottom:2px}
+.prow .rr{color:#55555a;display:block}
+.pnote{font-size:11px;color:#8e8e93;line-height:1.55;margin-top:10px}
+.primer-gap{height:16px}
+
 /* ---------- 角色扮演 ---------- */
 .opts{display:flex;flex-direction:column;gap:8px}
 .opt{background:var(--bg);border:1.5px solid transparent;border-radius:12px;padding:12px 13px;font-size:13px;text-align:left;display:flex;gap:9px}

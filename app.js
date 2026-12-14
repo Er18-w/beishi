@@ -285,7 +285,21 @@
 
   /* ---------- 主观题 ---------- */
   function subjScene(it) {
-    return '<span class="tag">情景题目</span><div class="q">' + esc(it.scene) + '</div>' +
+    var primerHtml = "";
+    if (it.primer) {
+      var p = it.primer;
+      var rows = (p.rows || []).map(function (r) {
+        return '<div class="prow"><span class="rl">' + esc(r[0]) + '</span><span class="rr">' + esc(r[1]) + '</span></div>';
+      }).join("");
+      primerHtml = '<div class="primer">' +
+        '<div class="ptitle">' + esc(p.title) + '</div>' +
+        '<div class="pintro">' + esc(p.intro) + '</div>' +
+        '<div class="prows">' + rows + '</div>' +
+        '<div class="pnote">' + esc(p.note) + '</div>' +
+        '</div><div class="primer-gap"></div>';
+    }
+    return primerHtml +
+      '<span class="tag">情景题目</span><div class="q">' + esc(it.scene) + '</div>' +
       '<div class="body">先想清楚：属于哪种准备度？该用哪种领导风格？具体怎么带？</div>' +
       '<button class="btn" data-act="subj-next">我答完了 →</button>';
   }
