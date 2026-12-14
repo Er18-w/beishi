@@ -35,8 +35,31 @@ button:disabled{opacity:.4;cursor:default}
 
 /* ---------- 首页：统计 A+B ---------- */
 .resume{background:linear-gradient(135deg,#007aff,#5ac8fa);color:#fff;border-radius:18px;padding:16px 18px;margin-bottom:14px;display:flex;align-items:center;justify-content:space-between;box-shadow:0 6px 20px rgba(0,122,255,.25)}
+.resume-main{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .resume-t{font-size:14px;font-weight:650}.resume-s{font-size:12px;opacity:.9;margin-top:2px}
 .resume-go{font-size:13px;font-weight:600;white-space:nowrap}
+.resume-restart{display:block;width:100%;text-align:center;margin-top:10px;padding:7px;border-radius:9px;background:rgba(255,255,255,.22);color:#fff;font-size:12px;font-weight:600}
+.resume-restart:active{background:rgba(255,255,255,.35)}
+
+/* 出题顺序切换 */
+.order-row{display:flex;align-items:center;gap:6px;margin-bottom:14px}
+.order-lb{font-size:12px;color:var(--sub);margin-right:auto}
+.seg{background:var(--bg);color:#55555a;border-radius:9px;padding:7px 12px;font-size:12px;font-weight:500}
+.seg.on{background:var(--blue);color:#fff;font-weight:600}
+
+/* 进度跳转面板 */
+.dhead-meta{font-size:11px;color:var(--blue);margin-top:1px;text-decoration:underline}
+.jpanel{background:var(--card);border-radius:14px;padding:12px;margin-bottom:14px;box-shadow:0 2px 12px rgba(0,0,0,.05)}
+.jhd{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:var(--sub);margin-bottom:9px}
+.jhd button{color:var(--blue);font-size:12px}
+.jgrid{display:grid;grid-template-columns:repeat(2,1fr);gap:6px}
+.jcell{display:flex;align-items:center;gap:7px;background:var(--bg);border-radius:9px;padding:8px 9px;font-size:12px;text-align:left;border:1.5px solid transparent}
+.jcell.cur{border-color:var(--blue);background:var(--blue-soft)}
+.jcell.unseen{opacity:.75}
+.jn{width:18px;height:18px;border-radius:50%;background:#fff;color:var(--sub);font-size:10px;display:grid;place-items:center;flex:none;font-weight:600}
+.jcell.cur .jn{background:var(--blue);color:#fff}
+.jdot{width:8px;height:8px;border-radius:50%;flex:none}
+.jname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top{display:flex;align-items:center;gap:18px}
 .ring{width:96px;height:96px;border-radius:50%;flex:none;display:grid;place-items:center;background:conic-gradient(var(--blue) 0 var(--p,0%),var(--line) var(--p,0%) 100%)}
 .ring .in{width:76px;height:76px;border-radius:50%;background:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center}
