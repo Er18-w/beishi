@@ -1,13 +1,14 @@
 /* 背识 · 交互逻辑
- * 定义题：关1 读 → 关2 排序(4 正确块 + 2 干扰块) → 关3 自测
- * 主观题：情景 → 角色扮演 → 框架核对(先骨架后细节，采分点 ≥80%)
+ * 定义题：读 → 排序(4 正确块 + 2 干扰块) → 打字/语音作答 → 宽口径采分点命中 → 计分
+ * 主观题：情景 → 打字/语音作答 → 角色扮演 → 框架核对 + 采分点命中 → 计分
+ * 采分点命中按同义表达宽口径匹配，判不准的由人工兜底确认。
  * 掌握度/断点存 localStorage；自动下一题可关；主动上一题即停自动。
  */
 (function () {
   "use strict";
 
   var KEY_M = "beishi_mastery_v1";
-  var KEY_L = "beishi_session_v1";
+  var KEY_L = "beishi_session_v2";   // v2：答题流程新增作答输入与采分点判定
   var KEY_A = "beishi_auto_v1";
 
   var app = document.getElementById("app");
@@ -16,11 +17,11 @@
   function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
   function drop(k) { try { localStorage.removeItem(k); } catch (e) {} }
 
-  var mastery = load(KEY_M, {});          // id -> {pct, passed, tries}
+  var mastery = load(KEY_M, {});
   var autoDefault = load(KEY_A, true);
-  var session = load(KEY_L, null);        // {queue, idx, step, ...}
+  var session = load(KEY_L, null);
   var autoTimer = null;
-  var lastRoundNo = [];                   // 上一轮未掌握项，供「只刷未掌握」使用
+  var lastRoundNo = [];
 
   function esc(s) {
     return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
@@ -34,6 +35,49 @@
   function curItem() { return session ? byId(session.queue[session.idx]) : null; }
   function clearAuto() { if (autoTimer) { clearTimeout(autoTimer); autoTimer = null; } }
   function persist() { save(KEY_L, session); }
+  function record(id, pct, passed) {
+    var old = mastery[id] || { tries: 0 };
+    mastery[id] = { pct: pct, passed: passed, tries: old.tries + 1, last: Date.now() };
+    save(KEY_M, mastery);
+  }
+
+  /* ---------- 宽口径采分点匹配 ---------- */
+  // 去掉空格、标点、大小写差异；「·」「+」等连接符不参与匹配
+  function norm(s) {
+    return String(s == null ? "" : s).toLowerCase()
+      .replace(/[\s·•.,，。、；;：:！!？?（）()《》<>“”"'‘’+\/\\\-—_]/g, "");
+  }
+  function matchKey(input, it, idx) {
+    var text = norm(input);
+    var list = [it.keys[idx]].concat(((KEY_SYNONYMS && KEY_SYNONYMS[it.id]) || [])[idx] || []);
+    for (var i = 0; i < list.length; i++) {
+      var v = norm(list[i]);
+      if (v && text.indexOf(v) >= 0) return { hit: true, via: list[i] };
+    }
+    return { hit: false, via: "" };
+  }
+  function scoreKeys(input, it) {
+    return it.keys.map(function (_, i) { return matchKey(input, it, i); });
+  }
+  function applyScore(input, it) {
+    var res = scoreKeys(input, it);
+    session.matched = res.map(function (r) { return r.via; });
+    session.autoHits = res.map(function (r) { return r.hit; });
+    session.confirmed = session.autoHits.slice();
+  }
+  function keyCheckHtml(it) {
+    return it.keys.map(function (k, i) {
+      var on = !!(session.confirmed && session.confirmed[i]);
+      var auto = !!(session.autoHits && session.autoHits[i]);
+      var mark = on ? "✓ 命中" : (auto ? "× 你取消了命中" : "点我：我答到了");
+      var via = on && session.matched && session.matched[i]
+        ? '<div class="kvia">匹配到：' + esc(session.matched[i]) + '</div>' : "";
+      return '<div class="kcheck' + (on ? " hit" : "") + '" data-act="toggle-key" data-i="' + i + '">' +
+        '<span class="kn">' + (i + 1) + '</span><span class="kt">' + esc(k) + '</span>' +
+        '<span class="km">' + mark + '</span></div>' + via;
+    }).join("");
+  }
+  function hitCount() { return (session.confirmed || []).filter(function (x) { return x; }).length; }
 
   function highlight(text, keys) {
     var out = esc(text);
@@ -43,19 +87,13 @@
     });
     return out;
   }
-  function record(id, pct, passed) {
-    var old = mastery[id] || { tries: 0 };
-    mastery[id] = { pct: pct, passed: passed, tries: old.tries + 1, last: Date.now() };
-    save(KEY_M, mastery);
-  }
 
   /* ================= 首页 ================= */
   function renderHome() {
     clearAuto();
-    var n = BANK.length;
-    var sum = 0, cOk = 0, cMid = 0, cNo = 0;
+    var n = BANK.length, sum = 0, cOk = 0, cMid = 0, cNo = 0;
     BANK.forEach(function (it) {
-      var p = pctOf(it.id); sum += p;
+      sum += pctOf(it.id);
       var s = stateOf(it.id);
       if (s === "ok") cOk++; else if (s === "mid") cMid++; else cNo++;
     });
@@ -65,8 +103,7 @@
     var resumeHtml = (session && byId(session.queue[session.idx]))
       ? '<div class="resume" data-act="resume"><div><div class="resume-t">继续上次练习</div>' +
         '<div class="resume-s">' + esc(byId(session.queue[session.idx]).name) + ' · 第 ' + (session.idx + 1) + ' 题</div></div>' +
-        '<div class="resume-go">继续 ›</div></div>'
-      : "";
+        '<div class="resume-go">继续 ›</div></div>' : "";
 
     var defMods = [], subMods = [];
     BANK.forEach(function (it) {
@@ -80,20 +117,17 @@
       }).join("");
     }
 
-    // 按模块分组的清单
     var mods = [], groups = {};
     BANK.forEach(function (it) { if (!groups[it.module]) { groups[it.module] = []; mods.push(it.module); } groups[it.module].push(it); });
     var listHtml = mods.map(function (m) {
-      var rows = groups[m].map(function (it) {
+      return '<div class="mod-hd">' + esc(m) + '</div>' + groups[m].map(function (it) {
         var p = pctOf(it.id), s = stateOf(it.id);
         var barCls = s === "no" ? "no" : s === "mid" ? "mid" : "";
-        var w = p < 2 ? 2 : p;
         return '<div class="item" data-act="single" data-id="' + it.id + '">' +
           '<div class="line"><span class="name"><i class="dot ' + s + '"></i><span class="txt">' + esc(it.name) + '</span></span>' +
           '<span class="pct">' + p + '%</span></div>' +
-          '<div class="bar"><i class="' + barCls + '" style="width:' + w + '%"></i></div></div>';
+          '<div class="bar"><i class="' + barCls + '" style="width:' + (p < 2 ? 2 : p) + '%"></i></div></div>';
       }).join("");
-      return '<div class="mod-hd">' + esc(m) + '</div>' + rows;
     }).join("");
 
     app.innerHTML =
@@ -104,7 +138,6 @@
         '<div class="summary"><div class="big">' + cOk + ' / ' + n + ' 条</div><div class="sub">已掌握 / 总题数</div>' +
         '<div class="row3"><span><i class="ok"></i>' + cOk + ' 掌握</span><span><i class="mid"></i>' + cMid + ' 模糊</span><span><i class="no"></i>' + cNo + ' 没过</span></div>' +
         '</div></div></div>' +
-
       '<div class="card"><div class="cardtitle">开始练习</div>' +
         '<button class="mode primary" data-act="mode-all"><span>混合练习 · 全部 ' + n + ' 条</span><span class="arrow">›</span></button>' +
         '<button class="mode weak" data-act="mode-weak"><span>弱项专刷 · 未掌握 ' + weak + ' 条</span><span class="arrow">›</span></button>' +
@@ -115,7 +148,6 @@
         '<div class="modelabel">定义 · 按模块</div><div class="chips">' + chips(defMods, "define") + '</div>' +
         '<div class="modelabel">主观 · 按模块</div><div class="chips">' + chips(subMods, "subject") + '</div>' +
       '</div>' +
-
       '<div class="card"><div class="cardtitle">知识点清单 <span class="tiny">点任意一条单独开刷</span></div>' + listHtml + '</div>' +
       '<div class="foot">内容来自「' + esc(COURSE) + '」课程 · 仅个人使用</div>';
   }
@@ -123,23 +155,26 @@
   function start(ids, label) {
     if (!ids.length) { alert("这里暂时没有题目"); return; }
     session = { queue: ids, idx: 0, step: 0, label: label, auto: autoDefault, results: [] };
-    beginItem();
-    renderDrill();
+    beginItem(); renderDrill();
   }
   function beginItem() {
-    session.step = 0; session.picks = []; session.pool = null; session.sortScore = 0;
-    session.sortFeedback = ""; session.revealed = false; session.selfPass = null;
-    session.roleAns = null; session.roleCorrect = null; session.covered = []; session.frameOpen = false;
+    session.step = 0;
+    session.picks = []; session.pool = null; session.sortScore = 0; session.sortFeedback = "";
+    session.userText = ""; session.testSubmitted = false; session.selfPass = null;
+    session.matched = []; session.autoHits = []; session.confirmed = [];
+    session.roleAns = null; session.roleCorrect = null;
+    session.covered = []; session.frameOpen = false;
     persist();
   }
 
   /* ================= 刷题框架 ================= */
   var DEF_STEPS = ["读", "排序", "自测", "结果"];
-  var SUB_STEPS = ["情景", "做法", "框架", "结果"];
+  function subjNames(it) { return it.roleplay ? ["情景", "作答", "做法", "框架", "结果"] : ["情景", "作答", "框架", "结果"]; }
+  function subjStep(it, name) { return subjNames(it).indexOf(name); }
 
-  function stepDots(isDef, step) {
+  function stepDots(total, step) {
     var out = "";
-    for (var i = 0; i < 4; i++) out += '<i class="' + (i === step ? "on" : i < step ? "done" : "") + '"></i>';
+    for (var i = 0; i < total; i++) out += '<i class="' + (i === step ? "on" : i < step ? "done" : "") + '"></i>';
     return out;
   }
 
@@ -149,29 +184,31 @@
     if (!it) { finish(); return; }
     persist();
     var isDef = it.type === "define";
-    var names = isDef ? DEF_STEPS : SUB_STEPS;
+    var names = isDef ? DEF_STEPS : subjNames(it);
+    var stepName = names[session.step] || names[0];
     var head =
       '<div class="dhead"><button class="icon-btn" data-act="exit" aria-label="退出">×</button>' +
       '<div class="dhead-mid"><div class="dhead-name">' + esc(it.name) + '</div>' +
-      '<div class="dhead-meta">' + (session.idx + 1) + ' / ' + session.queue.length + ' · ' + names[session.step] + '</div></div>' +
+      '<div class="dhead-meta">' + (session.idx + 1) + ' / ' + session.queue.length + ' · ' + stepName + '</div></div>' +
       '<button class="icon-btn" data-act="prev-item" aria-label="上一题">‹</button></div>' +
-      '<div class="steps">' + stepDots(isDef, session.step) + '</div>';
+      '<div class="steps">' + stepDots(names.length, session.step) + '</div>';
 
     var body = "";
     if (isDef) {
-      if (session.step === 0) body = defRead(it);
-      else if (session.step === 1) body = defSort(it);
-      else if (session.step === 2) body = defTest(it);
+      if (stepName === "读") body = defRead(it);
+      else if (stepName === "排序") body = defSort(it);
+      else if (stepName === "自测") body = defTest(it);
       else body = defResult(it);
     } else {
-      if (session.step === 0) body = subjScene(it);
-      else if (session.step === 1) body = subjRole(it);
-      else if (session.step === 2) body = subjFrame(it);
+      if (stepName === "情景") body = subjScene(it);
+      else if (stepName === "作答") body = subjAnswer(it, "subject");
+      else if (stepName === "做法") body = subjRole(it);
+      else if (stepName === "框架") body = subjFrame(it);
       else body = subjResult(it);
     }
     app.innerHTML = head + '<div class="dbody"><div class="card">' + body + '</div></div>';
-    if (session.step === 3) {
-      autoTimer = setTimeout(function () { if (session && session.step === 3) goNext(); }, 2600);
+    if (stepName === "结果") {
+      autoTimer = setTimeout(function () { if (session && session.step === names.length - 1) goNext(); }, 2600);
     }
   }
 
@@ -211,15 +248,18 @@
   function defTest(it) {
     var head = '<span class="tag">第 3 关 · 自测</span><div class="q">' + esc(it.q) + '</div>' +
       (session.sortFeedback ? '<div class="hint">上一关排序：' + esc(session.sortFeedback) + '</div>' : "");
-    if (!session.revealed) {
-      return head + '<div class="body muted">（这里你自己说一遍，不显示答案）</div>' +
-        '<button class="btn2" data-act="test-reveal">说完了，揭晓对照</button>';
+    if (!session.testSubmitted) {
+      return head + '<div class="hint">把答案打出来或按住话筒说出来，系统会按采分点给你命中提示。</div>' +
+        '<textarea id="answerBox" class="answer" placeholder="在这里说一遍答案（支持语音输入）">' + esc(session.userText) + '</textarea>' +
+        '<button class="btn" data-act="test-submit">提交并对照 →</button>';
     }
+    var hc = hitCount();
     return head +
+      '<div class="yourtext">' + esc(session.userText || "（没写字）") + '</div>' +
       '<div class="reveal">' + highlight(it.read, it.keys) + '</div>' +
-      '<div class="keylabel">采分点</div><div class="keys">' +
-        it.keys.map(function (k) { return '<span class="key">' + esc(k) + '</span>'; }).join("") + '</div>' +
-      '<div class="ask">对照上面，刚才说过了吗？</div>' +
+      '<div class="keylabel">采分点命中（' + hc + '/' + it.keys.length + '）· 判不准的点一下可改</div>' +
+      keyCheckHtml(it) +
+      '<div class="ask">按上面的命中情况，这题算过了吗？</div>' +
       '<div class="row2"><button class="btn2" data-act="test-fail">没过，再练</button>' +
       '<button class="btn" data-act="test-pass">过了 ✓</button></div>';
   }
@@ -237,7 +277,10 @@
   }
   function defResult(it) {
     var pct = pctOf(it.id), passed = !!(mastery[it.id] && mastery[it.id].passed);
-    return resultView(it, pct, passed, ["排序 " + session.sortScore + " / 60", "自测 " + (session.selfPass ? "过了" : "没过")]);
+    return resultView(it, pct, passed, [
+      "排序 " + session.sortScore + " / 60",
+      "采分点 " + hitCount() + " / " + it.keys.length + " → 自测 " + (session.selfPass ? "过了" : "没过")
+    ]);
   }
 
   /* ---------- 主观题 ---------- */
@@ -245,6 +288,13 @@
     return '<span class="tag">情景题目</span><div class="q">' + esc(it.scene) + '</div>' +
       '<div class="body">先想清楚：属于哪种准备度？该用哪种领导风格？具体怎么带？</div>' +
       '<button class="btn" data-act="subj-next">我答完了 →</button>';
+  }
+
+  function subjAnswer(it) {
+    return '<span class="tag">作答 · 打字或语音</span><div class="q">把你的思路说出来</div>' +
+      '<div class="hint">说出准备度、领导风格和具体做法。系统按采分点给命中提示，判不准的你可自己改。</div>' +
+      '<textarea id="answerBox" class="answer" placeholder="在这里作答（支持语音输入）">' + esc(session.userText) + '</textarea>' +
+      '<button class="btn" data-act="answer-submit">提交作答 →</button>';
   }
 
   function subjRole(it) {
@@ -264,18 +314,17 @@
   }
 
   function subjFrame(it) {
-    var total = it.framework.length;
+    var total = it.keys.length;
     var need = Math.ceil(total * 0.8);
     var rb = it.roleplay
-      ? '<div class="hint">角色扮演：你选 ' + "ABCD"[session.roleAns] + '，正解 ' + "ABCD"[it.roleplay.answer] + (session.roleCorrect ? "（正确）" : "（不符）") + '</div>'
-      : "";
+      ? '<div class="hint">角色扮演：你选 ' + "ABCD"[session.roleAns] + '，正解 ' + "ABCD"[it.roleplay.answer] + (session.roleCorrect ? "（正确）" : "（不符）") + '</div>' : "";
     if (!session.frameOpen) {
       var skel = it.framework.map(function (f, i) {
         return '<div class="frame"><b>第 ' + (i + 1) + ' 点</b>' + esc(f.title) + '</div>';
       }).join("");
       return '<span class="tag">论述完 · 框架核对</span><div class="q">先亮骨架，对照自己结构对不对</div>' + rb + skel +
-        '<button class="btn2" data-act="frame-open">展开每点具体内容</button>' +
-        '<div class="smallnote">先看骨架，再点开每点细节。采分点命中 ≥80%（本题 ' + need + '/' + total + ' 点）算过。</div>';
+        '<button class="btn2" data-act="frame-open">展开采分点命中 + 每点细节</button>' +
+        '<div class="smallnote">命中 ≥80%（本题 ' + need + '/' + total + ' 点）算过；判不准的可手动改。</div>';
     }
     var cards = it.framework.map(function (f, i) {
       var cov = session.covered.indexOf(i) >= 0;
@@ -284,18 +333,21 @@
         '<span class="mk">' + (cov ? "✓ 答到了" : "点我：答到了") + '</span></div>' +
         '<div class="fdetail">' + esc(f.detail) + '</div></div>';
     }).join("");
-    var hit = Math.round(session.covered.length / total * 100);
-    return '<span class="tag">论述完 · 框架核对</span><div class="q">逐条点选「我答到了」</div>' + rb + cards +
-      '<div class="hit">已命中 ' + session.covered.length + '/' + total + '（' + hit + '%）· 需 ≥80%（' + need + '/' + total + ' 点）</div>' +
-      '<button class="btn" data-act="frame-submit"' + (session.covered.length ? "" : " disabled") + '>提交自评 →</button>';
+    var hc = hitCount();
+    return '<span class="tag">论述完 · 框架核对</span><div class="q">对照采分点与框架细节</div>' + rb +
+      '<div class="yourtext">' + esc(session.userText || "（没写字）") + '</div>' +
+      '<div class="keylabel">采分点自动命中（' + hc + '/' + total + '）· 判不准的点一下可改</div>' +
+      keyCheckHtml(it) +
+      '<div class="hit">当前命中 ' + hc + '/' + total + '（' + Math.round(hc / total * 100) + '%）· 需 ≥80%（' + need + '/' + total + ' 点）</div>' +
+      '<div class="modelabel">框架细节（结构参考，不单独计分）</div>' + cards +
+      '<button class="btn" data-act="frame-submit">提交判定 →</button>';
   }
 
   function subjResult(it) {
     var pct = pctOf(it.id), passed = !!(mastery[it.id] && mastery[it.id].passed);
-    var total = it.framework.length;
     var lines = [];
     if (it.roleplay) lines.push("角色扮演：" + (session.roleCorrect ? "选对 " + "ABCD"[session.roleAns] : "选错（正解 " + "ABCD"[it.roleplay.answer] + "）"));
-    lines.push("框架命中 " + session.covered.length + "/" + total + "（" + Math.round(session.covered.length / total * 100) + "%）");
+    lines.push("采分点命中 " + hitCount() + "/" + it.keys.length + "（" + Math.round(hitCount() / it.keys.length * 100) + "%）");
     return resultView(it, pct, passed, lines);
   }
 
@@ -304,9 +356,7 @@
     if (session.idx >= session.queue.length - 1) { finish(); return; }
     session.idx++; beginItem(); renderDrill();
   }
-  function stopAuto() {
-    session.auto = false; autoDefault = false; save(KEY_A, false); clearAuto();
-  }
+  function stopAuto() { session.auto = false; autoDefault = false; save(KEY_A, false); clearAuto(); }
   function finish() {
     var ok = session.results.filter(function (r) { return r.passed; }).map(function (r) { return byId(r.id); });
     var no = session.results.filter(function (r) { return !r.passed; }).map(function (r) { return byId(r.id); });
@@ -324,6 +374,7 @@
       (no.length ? '<button class="btn" data-act="drill-unmastered">只刷未掌握 · ' + no.length + ' 条 →</button>' : "") +
       '<button class="btn2" data-act="go-home">返回首页</button>';
   }
+  function boxValue() { var box = document.getElementById("answerBox"); return box ? box.value : ""; }
 
   /* ================= 事件 ================= */
   app.addEventListener("click", function (e) {
@@ -336,9 +387,7 @@
     // 首页
     if (act === "resume") { if (session) renderDrill(); return; }
     if (act === "mode-all") { start(BANK.map(function (x) { return x.id; }), "混合练习"); return; }
-    if (act === "mode-weak") {
-      start(BANK.filter(function (x) { return stateOf(x.id) !== "ok"; }).map(function (x) { return x.id; }), "弱项专刷"); return;
-    }
+    if (act === "mode-weak") { start(BANK.filter(function (x) { return stateOf(x.id) !== "ok"; }).map(function (x) { return x.id; }), "弱项专刷"); return; }
     if (act === "mode-type") {
       var t = el.getAttribute("data-type");
       start(BANK.filter(function (x) { return x.type === t; }).map(function (x) { return x.id; }), t === "define" ? "只刷定义" : "只刷主观"); return;
@@ -347,13 +396,8 @@
       var ty = el.getAttribute("data-type"), md = el.getAttribute("data-mod");
       start(BANK.filter(function (x) { return x.type === ty && x.module === md; }).map(function (x) { return x.id; }), md); return;
     }
-    if (act === "single") {
-      var id = el.getAttribute("data-id");
-      start([id], byId(id).name); return;
-    }
-    if (act === "drill-unmastered") {
-      start(lastRoundNo.slice(), "只刷未掌握"); return;
-    }
+    if (act === "single") { var id = el.getAttribute("data-id"); start([id], byId(id).name); return; }
+    if (act === "drill-unmastered") { start(lastRoundNo.slice(), "只刷未掌握"); return; }
     if (act === "go-home") { renderHome(); return; }
 
     // 刷题通用
@@ -370,6 +414,9 @@
       session.auto = !session.auto; autoDefault = session.auto; save(KEY_A, session.auto);
       renderDrill(); return;
     }
+    if (act === "toggle-key") {
+      session.confirmed[i] = !session.confirmed[i]; persist(); renderDrill(); return;
+    }
 
     // 定义题
     if (act === "def-next") { session.step = 1; persist(); renderDrill(); return; }
@@ -385,24 +432,30 @@
       session.sortFeedback = "命中 " + hit + "/4 块 → " + session.sortScore + "/60";
       session.step = 2; persist(); renderDrill(); return;
     }
-    if (act === "test-reveal") { session.revealed = true; persist(); renderDrill(); return; }
+    if (act === "test-submit") {
+      session.userText = boxValue(); applyScore(session.userText, it); session.testSubmitted = true;
+      persist(); renderDrill(); return;
+    }
     if (act === "test-pass" || act === "test-fail") {
       var pass = act === "test-pass";
       session.selfPass = pass;
-      var pct = session.sortScore + (pass ? 40 : 10);
+      var selfScore = pass ? Math.round(hitCount() / it.keys.length * 40) : 0;
+      var pct = session.sortScore + selfScore;
       record(it.id, pct, pct >= 80);
       session.results.push({ id: it.id, pct: pct, passed: pct >= 80 });
       session.step = 3; persist(); renderDrill(); return;
     }
 
     // 主观题
-    if (act === "subj-next") {
-      if (it.roleplay) { session.step = 1; }
-      else { session.step = 2; session.frameOpen = false; }
+    if (act === "subj-next") { session.step = subjStep(it, "作答"); persist(); renderDrill(); return; }
+    if (act === "answer-submit") {
+      session.userText = boxValue(); applyScore(session.userText, it);
+      session.step = subjStep(it, it.roleplay ? "做法" : "框架");
+      session.frameOpen = false;
       persist(); renderDrill(); return;
     }
     if (act === "role-pick") { session.roleAns = i; session.roleCorrect = (i === it.roleplay.answer); persist(); renderDrill(); return; }
-    if (act === "role-next") { session.step = 2; session.frameOpen = false; persist(); renderDrill(); return; }
+    if (act === "role-next") { session.step = subjStep(it, "框架"); session.frameOpen = false; persist(); renderDrill(); return; }
     if (act === "frame-open") { session.frameOpen = true; persist(); renderDrill(); return; }
     if (act === "toggle-cover") {
       var at = session.covered.indexOf(i);
@@ -410,13 +463,13 @@
       persist(); renderDrill(); return;
     }
     if (act === "frame-submit") {
-      var total = it.framework.length;
-      var rate = session.covered.length / total;
+      var hc = hitCount();
+      var rate = hc / it.keys.length;
       var p = Math.round(rate * 100);
       var okPass = rate >= 0.8 && (!it.roleplay || session.roleCorrect);
       record(it.id, p, okPass);
       session.results.push({ id: it.id, pct: p, passed: okPass });
-      session.step = 3; persist(); renderDrill(); return;
+      session.step = subjStep(it, "结果"); persist(); renderDrill(); return;
     }
   });
 

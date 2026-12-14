@@ -100,6 +100,20 @@ button:disabled{opacity:.4;cursor:default}
 .key{background:var(--blue-soft);color:var(--blue);font-size:12px;padding:5px 10px;border-radius:8px}
 .ask{font-size:13px;color:#55555a;margin:16px 0 2px}
 
+/* ---------- 作答输入 + 采分点命中 ---------- */
+textarea.answer{width:100%;min-height:118px;border:1px solid var(--line);border-radius:12px;padding:12px 13px;font-size:14px;line-height:1.65;font-family:inherit;color:var(--ink);background:#fff;resize:vertical;margin-top:4px}
+textarea.answer:focus{outline:none;border-color:var(--blue)}
+textarea.answer::placeholder{color:#b0b0b5}
+.yourtext{background:var(--bg);border-radius:12px;padding:11px 13px;font-size:13px;color:#55555a;line-height:1.6;white-space:pre-wrap;margin-bottom:12px}
+.kcheck{display:flex;align-items:center;gap:9px;background:var(--bg);border-radius:11px;padding:10px 12px;margin-bottom:6px;font-size:13px}
+.kcheck.hit{background:#e9f9ee}
+.kcheck .kn{width:20px;height:20px;border-radius:50%;background:var(--blue);color:#fff;font-size:11px;display:grid;place-items:center;flex:none}
+.kcheck.hit .kn{background:var(--green)}
+.kcheck .kt{font-weight:500}
+.kcheck .km{margin-left:auto;font-size:11px;color:var(--sub);white-space:nowrap}
+.kcheck.hit .km{color:#1a7f37;font-weight:600}
+.kvia{font-size:11px;color:#8e8e93;margin:0 0 8px 29px}
+
 /* ---------- 角色扮演 ---------- */
 .opts{display:flex;flex-direction:column;gap:8px}
 .opt{background:var(--bg);border:1.5px solid transparent;border-radius:12px;padding:12px 13px;font-size:13px;text-align:left;display:flex;gap:9px}
