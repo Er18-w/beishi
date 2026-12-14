@@ -1,0 +1,13 @@
+﻿tmp/
+OUT.md
+.venv/
+node_modules/
+__pycache__/
+raw_data/
+*.mp4
+*.mov
+*.zip
+*.rar
+*.7z
+*.psd
+*.exe
